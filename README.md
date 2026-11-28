@@ -10,7 +10,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-1f2937.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-197%20passing-16a34a.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-CI%20verified-16a34a.svg)](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml)
 [![CI](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml/badge.svg)](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml)
 
 [Dashboard](#the-control-plane) · [Quick start](#quick-start) · [Security model](#security-model) · [Architecture](#architecture)
