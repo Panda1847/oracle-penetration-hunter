@@ -21,6 +21,12 @@
 
 ![ORACLE control plane](assets/oracle_social_preview.png)
 
+| Scope-gated | Evidence-first | Operator-controlled | Replayable |
+| --- | --- | --- | --- |
+| Signed engagements and loopback labs fail closed before execution. | Findings retain provenance, confidence, relationships, and audit context. | Approvals, pause/resume/stop controls, and policy remain human-directed. | Missions, decisions, artifacts, and reports can be reconstructed after the run. |
+
+**Start here:** [Run the safe lab demo](#quick-start-enter-the-lab) · [Read the security model](#security-model) · [Explore the documentation](#documentation-map)
+
 ## The short version
 
 ORACLE is not another loose collection of scanners. It is a **red-team operations control plane** that keeps the mission, policy, attack surface, evidence, operators, workers, and outputs connected from preflight to final report.
