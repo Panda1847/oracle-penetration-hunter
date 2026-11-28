@@ -55,4 +55,4 @@ it before participating.
 
 ## Questions?
 
-Open a [Discussion](../../discussions) or an issue tagged `question`.
+Open a [Discussion](https://github.com/Panda1847/oracle-penetration-hunter/discussions) or an issue tagged `question`.

@@ -10,7 +10,6 @@
 
 [![License](https://img.shields.io/badge/license-MIT-1f2937.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
-[![Release](https://img.shields.io/badge/release-v4.0.0-7c3aed.svg)](RELEASE_STATUS.md)
 [![Tests](https://img.shields.io/badge/tests-197%20passing-16a34a.svg)](tests/)
 [![CI](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml/badge.svg)](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml)
 
@@ -313,11 +312,10 @@ python3 -m oracle --doctor
 python3 -m oracle --selftest
 ```
 
-The current control-plane baseline includes **197 passing Python tests**, JavaScript syntax validation, Python compilation checks, Ruff correctness checks, and clean diff validation.
+Continuous integration runs the supported Python test matrix, Ruff correctness checks, and coverage reporting on every push and pull request. Run `make ci` locally before shipping changes.
 
 ## Documentation map
 
-- [Release status](RELEASE_STATUS.md)
 - [Installation](docs/INSTALLATION.md)
 - [Quick start](docs/QUICKSTART.md)
 - [Configuration](docs/CONFIGURATION.md)

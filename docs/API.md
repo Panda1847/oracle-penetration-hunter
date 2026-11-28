@@ -32,10 +32,7 @@ python3 -m oracle \
 
 Run `python3 -m oracle --help` for the complete, authoritative flag list.
 
-`[TODO: A subcommand-style interface (`oracle mission start`, `oracle scope add`,
-`oracle report generate`, etc.) would likely be a friendlier UX for new users than a
-single long flag invocation — worth considering for the roadmap. Until then, keep this
-doc in sync with the real flags in your argument parser.]`
+The command-line interface is intentionally flag-based in the current release. Run `python3 -m oracle --help` for the authoritative option list.
 
 ## Python API
 
@@ -71,7 +68,4 @@ class MyCustomRecon:
         return findings
 ```
 
-`This API reference describes the core interfaces for plugins and the internal engine.
-experience. Validate every function signature against your actual codebase
-before publishing — inaccurate API docs erode trust faster than no docs at
-all.]`
+This reference covers the currently supported CLI and extension points. Keep examples aligned with the installed release and validate custom integrations in an authorized lab.

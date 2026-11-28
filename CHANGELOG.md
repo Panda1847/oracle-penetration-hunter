@@ -7,17 +7,15 @@ This project follows [Semantic Versioning](https://semver.org/) and the
 ## [Unreleased]
 
 ### Added
-- `Advanced lateral movement engine, AWS/GCP cloud recon modules, and PDF report generation.`
+- Ongoing improvements to mission orchestration, evidence handling, and operator workflows.
 
 ## [4.0.0] — 2026-07-03
 
 ### Added
-- Initial public release of ORACLE V4 (Community Edition)
+- Initial public release of ORACLE V4
 - Scope-guarded mission execution
 - Evidence-graph findings tracking
 - AI-assisted reconnaissance advisory layer
 - Core reporting pipeline
 
-`v3.2.0: Initial public release with AI-driven recon and multi-plugin orchestration.
-check your release notes on GitHub and backfill entries here so the version
-history looks complete from day one.]`
+Earlier release history is preserved in the project repository tags.

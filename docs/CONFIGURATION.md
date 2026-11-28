@@ -28,11 +28,10 @@ logging:
 
 ## Scope
 
-The current CLI takes in-scope hosts directly via the `--scope` flag (space-separated
-IPs/hosts). The scope file described below is a **recommended authorization record**
-alongside that — and a strong candidate for direct CLI/config integration on the
-roadmap. See the `[TODO]` note in [QUICKSTART.md](QUICKSTART.md#1-document-your-authorization-strongly-recommended)
-before treating it as an enforced mechanism today.
+The current CLI accepts in-scope hosts directly through the `--scope` flag (space-separated
+IPs/hosts). For non-loopback missions, use a signed engagement artifact and trusted public
+key as described in [SECURITY.md](../SECURITY.md) and [docs/key_custody.md](key_custody.md).
+The example scope record below is useful for documenting authorization alongside a mission.
 
 | Field | Required | Description |
 |---|---|---|
@@ -64,5 +63,4 @@ integrations:
   # add your own scanner/tool paths here
 ```
 
-`Integration points include Anthropic Claude 3.5 Sonnet, local Ollama models (llama3.2), and CVE databases like NVD and Vulners.
-this section should list every tool ORACLE can currently orchestrate.]`
+Supported integrations depend on the enabled plugins and deployment configuration. Use `python3 -m oracle --list-plugins` to inspect capabilities available in the current installation.

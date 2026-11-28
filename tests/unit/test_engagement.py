@@ -1,6 +1,6 @@
 """Contract-gating tests for security/engagement.py and ScopeGuard.
 
-Covers the eight verification cases listed in TODO_BEFORE_RELEASE.md:
+Covers the engagement verification and audit cases:
 valid accepted, tampered rejected, expired rejected, not-yet-active
 rejected, profile-ceiling violation rejected, bare constructor blocked,
 wrong-key forgery rejected, lab mode loopback-only.

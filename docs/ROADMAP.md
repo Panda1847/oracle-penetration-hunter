@@ -3,7 +3,7 @@
 This roadmap reflects current direction and is subject to change based on
 community feedback. Want to influence it? Open a
 [feature request](../.github/ISSUE_TEMPLATE/feature_request.md) or join the
-[Discussions](../../discussions).
+[Discussions](https://github.com/Panda1847/oracle-penetration-hunter/discussions).
 
 ## ✅ Shipped (V4.0.0)
 
