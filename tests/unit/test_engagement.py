@@ -15,9 +15,9 @@ from security.engagement import (
     EngagementError,
     EngagementRecord,
     EngagementVerifier,
-    generate_authority_keypair,
-    sign_engagement,
 )
+
+from scripts.issue_engagement import generate_authority_keypair, sign_engagement
 
 
 @pytest.fixture
@@ -130,10 +130,11 @@ def test_unrevoked_contract_still_passes(tmp_path, keys):
     assert guard.engagement.contract_id == "CONTRACT-TEST-1"
 
 
-def test_missing_revocation_file_means_no_revocations(tmp_path):
+def test_missing_configured_revocation_file_fails_closed(tmp_path):
     from security.engagement import load_revoked_contract_ids
 
-    assert load_revoked_contract_ids(tmp_path / "does-not-exist.txt") == frozenset()
+    with pytest.raises(EngagementError, match="cannot read revocation list"):
+        load_revoked_contract_ids(tmp_path / "does-not-exist.txt")
 
 
 def test_unreadable_revocation_file_fails_closed(tmp_path):
@@ -238,3 +239,79 @@ def test_lab_entrypoint_pins_loopback_only():
     guard = _resolve_scope_guard(mission, _Args(lab=True))
     assert mission.scope == ["localhost", "127.0.0.1", "::1"]
     assert not guard.validator.in_scope("10.0.0.5")
+
+
+def test_policy_import_accepts_only_authority_signed_envelopes(keys):
+    from core.policy.engagement import EngagementVerifier as PolicyVerifier
+
+    assert PolicyVerifier is EngagementVerifier
+    with pytest.raises(EngagementError):
+        PolicyVerifier(b"")
+    with pytest.raises(EngagementError):
+        PolicyVerifier(keys[0])
+    verifier = PolicyVerifier(keys[1])
+    assert verifier.verify(_artifact(keys)).contract_id == "CONTRACT-TEST-1"
+    with pytest.raises(EngagementError):
+        verifier.verify({"contract_id": "legacy", "scope": ["localhost"]})
+    with pytest.raises(EngagementError):
+        verifier.verify({"record": _record().to_dict(), "signature": "00" * 32})
+
+
+@pytest.mark.parametrize(("field", "value"), [
+    ("authorized_scope", "localhost"), ("authorized_scope", []),
+    ("not_after", float("inf")), ("max_profile", "custom"), ("client", ""),
+])
+def test_signed_malformed_record_fails_closed(keys, verifier, field, value):
+    artifact = _artifact(keys, **{field: value})
+    if field == "authorized_scope" and isinstance(value, str):
+        artifact["record"][field] = value
+    with pytest.raises(EngagementError):
+        verifier.verify(artifact)
+
+
+def test_cli_reads_configured_revocations(tmp_path, keys, monkeypatch):
+    from oracle.cli.main import _resolve_scope_guard
+    from oracle.core.models import Mission
+
+    envelope = tmp_path / "engagement.json"
+    envelope.write_text(json.dumps(_artifact(keys)))
+    pub = tmp_path / "authority.pub"
+    pub.write_bytes(keys[1])
+    revocations = tmp_path / "revoked.txt"
+    revocations.write_text("CONTRACT-TEST-1\n")
+    monkeypatch.setenv("ORACLE_ENGAGEMENT_REVOCATIONS", str(revocations))
+    with pytest.raises(EngagementError, match="revoked"):
+        _resolve_scope_guard(Mission(name="test", scope=[]), _Args(str(envelope), str(pub)))
+
+
+def test_contract_scope_does_not_add_loopback_or_dns_aliases(keys, verifier):
+    guard = ScopeGuard.from_engagement(_artifact(keys), verifier=verifier)
+    for target in ("localhost", "127.0.0.1", "::1", "local", "alias.invalid"):
+        assert not guard.in_scope(target)
+
+
+def test_authorization_window_checked_at_dispatch(keys, verifier, monkeypatch):
+    from oracle.core.models import Action
+
+    guard = ScopeGuard.from_engagement(_artifact(keys), verifier=verifier)
+    monkeypatch.setattr(time, "time", lambda: guard.engagement.not_after + 1)
+    action = Action("http", "192.168.56.1", {})
+    assert not guard.validate(action, "")[0]
+    assert not guard.in_scope(action.target)
+
+
+def test_running_guard_rechecks_configured_revocations(tmp_path, keys):
+    from oracle.core.models import Action
+
+    pub = tmp_path / "authority.pub"
+    pub.write_bytes(keys[1])
+    revoked = tmp_path / "revoked"
+    revoked.touch()
+    verifier = EngagementVerifier.from_file(pub, revocation_file=revoked)
+    guard = ScopeGuard.from_engagement(_artifact(keys), verifier=verifier)
+    action = Action("http", "192.168.56.1", {})
+    assert guard.validate(action, "")[0]
+    revoked.write_text("CONTRACT-TEST-1\n")
+    assert not guard.validate(action, "")[0]
+    revoked.unlink()
+    assert not guard.in_scope(action.target)

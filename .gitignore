@@ -13,3 +13,9 @@ __pycache__/
 
 # Build metadata
 *.egg-info/
+
+# Local verification outputs and default offline authority key
+.coverage
+coverage.xml
+junit.xml
+authority.key

@@ -10,7 +10,6 @@
 
 [![License](https://img.shields.io/badge/license-MIT-1f2937.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-CI%20verified-16a34a.svg)](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml)
 [![CI](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml/badge.svg)](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml)
 
 [Dashboard](#the-control-plane) · [Quick start](#quick-start) · [Security model](#security-model) · [Architecture](#architecture)
@@ -67,7 +66,7 @@ Loopback lab missions can run through the local lab guard. Non-loopback missions
 
 ### A deterministic core with an AI edge
 
-ORACLE's planner and policy engine remain authoritative. Advisory AI can rank or explain candidate actions, but it cannot invent an action outside the candidate set, bypass scope, override approvals, or replace deterministic fallback behavior. Malformed and out-of-range advisory responses are rejected.
+The advisor selects a tool and target from the planner’s candidates. The mission manager applies approval and scope policy before dispatch. The executor checks the action against its local guard. Installed Python plugins and the host operating system are trusted. [Threat model and boundary tests](docs/security.md).
 
 Supported advisory paths include configured NIM and Ollama integrations, council-style recommendation review, local deterministic fallback, confidence gates, structured response validation, and prompt boundaries that treat tool output and evidence as untrusted data.
 
@@ -93,7 +92,7 @@ Move from initial discovery to analyst-ready output without rebuilding the story
 
 ### Worker-aware execution
 
-The dispatcher and worker registry expose authenticated worker identity, roles, capabilities, transport, heartbeat freshness, health score, and inflight jobs. The dashboard makes unsupported operations explicit rather than pretending that drain or quarantine controls exist when the runtime does not provide them.
+The dispatcher and worker registry expose reported worker identity, roles, capabilities, transport, heartbeat freshness, health score, and inflight jobs. The dashboard makes unsupported operations explicit rather than pretending that drain or quarantine controls exist when the runtime does not provide them.
 
 ### Replayable, reportable, reviewable
 
@@ -115,7 +114,19 @@ The dashboard is organized around the operator's real workflow:
 | **Reports** | Mission summaries, intelligence reports, evidence exports, replay files, and packaged artifacts. |
 | **Telemetry** | Health components, counters, gauges, traces, events-per-minute, and opt-in browser alerts. |
 
-The launcher performs a preflight review before any runtime action. Dashboard launch is intentionally limited to loopback lab scope; signed live engagements use the authorized CLI workflow.
+The launcher performs a preflight review before any runtime action. Dashboard preflight accepts the lab guard’s loopback targets; signed live engagements use the authorized CLI workflow.
+
+## Inspect a replay offline
+
+This fixture represents one simulated loopback observation. The replay reader opens a JSON file and displays what changed. After installing the Python dependencies, run it from the repository root.
+
+```bash
+python -m oracle replay --mission sample --artifact examples/replay.json
+```
+
+![CLI capture of the sample replay showing the change from zero to one host and finding](docs/assets/replay.svg)
+
+Regenerate the capture with `python -m scripts.capture_replay`.
 
 ## Quick start: enter the lab
 
@@ -136,7 +147,7 @@ python -m oracle --demo --web --web-port 5000
 
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000).
 
-The demo path is the recommended first run. It exercises the dashboard, event stream, mission controls, findings, graph, telemetry, approvals, reports, and replay surfaces without launching a real target mission.
+The simulated demo shows a scripted timeline and findings. To inspect a replay offline, use the sample fixture above.
 
 For environment diagnostics and readiness checks:
 
@@ -158,7 +169,6 @@ For a loopback-only lab, make the authorization boundary explicit:
 ```bash
 python -m oracle \
   --lab \
-  --scope 127.0.0.1 \
   --mission-name lab-baseline \
   --objective "Map the local lab surface and identify observable misconfigurations" \
   --profile normal \
@@ -289,7 +299,7 @@ ORACLE produces operator-facing summaries, intelligence reports, evidence packag
 ORACLE is designed around defense in depth:
 
 1. **Authorization first** — lab mode or a verified signed engagement.
-2. **Scope guard** — every target is checked against the authorized scope.
+2. **Scope guard** — the mission manager and executor check the declared action target.
 3. **Policy authority** — risk ceilings, profiles, approvals, and transition rules are deterministic.
 4. **Advisory isolation** — model output is untrusted advice, never final authority.
 5. **Operator gates** — sensitive actions can require an explicit decision.
@@ -297,7 +307,7 @@ ORACLE is designed around defense in depth:
 7. **Auditability** — operator actions, decisions, findings, and outcomes are recorded.
 8. **Fail closed** — malformed authorization, invalid recommendations, and illegal state transitions are rejected.
 
-No dashboard feature bypasses signed engagement verification. No AI feature bypasses deterministic policy. No worker feature should be treated as proof of authorization.
+Dashboard preflight validates a proposed loopback mission. The CLI loads the engagement and trust anchor for a signed mission. Worker authentication identifies a shared-secret holder. Each worker also needs a locally configured execution guard.
 
 ## Verification
 
@@ -318,7 +328,7 @@ python3 -m oracle --doctor
 python3 -m oracle --selftest
 ```
 
-Continuous integration runs the supported Python test matrix, Ruff correctness checks, and coverage reporting on every push and pull request. Run `make ci` locally before shipping changes.
+Open a [CI run](https://github.com/Panda1847/oracle-penetration-hunter/actions/workflows/ci.yml) to see the measured Python line coverage in each job summary and download its coverage XML and JUnit results. CI runs on pushes to main and pull requests targeting main. The [threat model](docs/security.md) maps each boundary to its tests.
 
 ## Documentation map
 

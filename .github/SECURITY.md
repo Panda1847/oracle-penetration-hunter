@@ -13,9 +13,7 @@ a project vulnerability.
 
 Please **do not** open a public issue for security vulnerabilities.
 
-Instead, report privately via [GitHub Security Advisories]
-(Security tab → "Report a vulnerability") or email [security contact
-email]. Include:
+Use the private reporting channels in the [maintainer’s security policy](../SECURITY.md#reporting-a-vulnerability-in-oracle-itself). Include the following details.
 
 - A description of the issue and its potential impact.
 - Steps to reproduce (a minimal repro is ideal).

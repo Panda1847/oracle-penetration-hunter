@@ -20,7 +20,7 @@ services:
       - NET_RAW
       - NET_ADMIN
     command: >
-      --scope ${ORACLE_SCOPE:-127.0.0.1}
+      --lab
       --web
       --web-port 5000
       ${ORACLE_EXTRA_ARGS:-}

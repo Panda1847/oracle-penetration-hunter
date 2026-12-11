@@ -11,6 +11,7 @@ from oracle.plugins.nmap import NmapPlugin
 from oracle.plugins.http import HttpPlugin
 from oracle.plugins.fuzz import FuzzPlugin
 from oracle.runtime.executor import Executor
+from core.policy.scope_guard import ScopeGuard
 
 
 def make_registry() -> PluginRegistry:
@@ -77,18 +78,18 @@ def test_fuzz_parse_gobuster():
 
 def test_executor_unknown_tool():
     reg = make_registry()
-    ex = Executor(reg)
+    ex = Executor(reg, scope_guard=ScopeGuard.for_lab())
     action = Action(tool="unknown_tool", target="127.0.0.1", args={})
     result = ex.run(action)
     assert result.returncode == -1
-    assert "Unknown tool" in result.stderr
+    assert "whitelist" in result.stderr
 
 
 def test_executor_parse_error_does_not_crash(monkeypatch):
     from oracle.plugins.base import ToolPlugin
 
     class BadParse(ToolPlugin):
-        name = "badparse"
+        name = "http"
         description = "bad"
         category = "util"
         requires_binary = None
@@ -100,16 +101,16 @@ def test_executor_parse_error_does_not_crash(monkeypatch):
             raise RuntimeError("boom")
 
     reg = make_registry()
-    reg._plugins["badparse"] = BadParse()
-    ex = Executor(reg)
-    action = Action(tool="badparse", target="127.0.0.1", args={})
+    reg._plugins["http"] = BadParse()
+    ex = Executor(reg, scope_guard=ScopeGuard.for_lab())
+    action = Action(tool="http", target="127.0.0.1", args={})
     result = ex.run(action)
     assert result.returncode == 0
     assert "parse_error" in (result.parsed or {})
 
 def test_executor_build_command():
     reg = make_registry()
-    ex = Executor(reg)
+    ex = Executor(reg, scope_guard=ScopeGuard.for_lab())
     action = Action(tool="nmap", target="127.0.0.1", args={"ports": "80"})
     cmd = ex.build_command(action)
     assert "nmap" in cmd
@@ -120,7 +121,7 @@ def test_executor_cancel_active_terminates_process_group():
     from oracle.plugins.base import ToolPlugin
 
     class SlowPlugin(ToolPlugin):
-        name = "slow"
+        name = "http"
         description = "safe cancellation fixture"
         category = "util"
         requires_binary = None
@@ -132,9 +133,9 @@ def test_executor_cancel_active_terminates_process_group():
             return {"status": "ok", "data": {}}
 
     registry = make_registry()
-    registry._plugins["slow"] = SlowPlugin()
-    executor = Executor(registry)
-    action = Action(tool="slow", target="127.0.0.1", args={}, timeout=60)
+    registry._plugins["http"] = SlowPlugin()
+    executor = Executor(registry, scope_guard=ScopeGuard.for_lab())
+    action = Action(tool="http", target="127.0.0.1", args={}, timeout=60)
     result = []
     thread = threading.Thread(target=lambda: result.append(executor.run(action)))
     thread.start()

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 from collections import defaultdict, deque
 from dataclasses import asdict
-import ipaddress
 import json
 from queue import Empty, Full, Queue
 import threading
@@ -440,19 +439,10 @@ def create_gateway(
         if not 1 <= max_iterations <= 30:
             return jsonify({"ok": False, "error": "max_iterations must be between 1 and 30"}), 400
 
-        def is_loopback(target: str) -> bool:
-            value = str(target).strip().lower()
-            if value in {"localhost", "localhost/32"}:
-                return True
-            try:
-                if "/" in value:
-                    return ipaddress.ip_network(value, strict=False).is_loopback
-                return ipaddress.ip_address(value).is_loopback
-            except ValueError:
-                return False
+        from core.policy.scope_guard import ScopeGuard
 
-        normalized_scope = [str(item).strip() for item in scope if str(item).strip()]
-        if not normalized_scope or not all(is_loopback(item) for item in normalized_scope):
+        guard = ScopeGuard.for_lab()
+        if not all(isinstance(target, str) and guard.in_scope(target.strip()) for target in scope):
             return jsonify(
                 {
                     "ok": False,
@@ -465,7 +455,7 @@ def create_gateway(
             "ready": True,
             "authorization": "loopback_lab",
             "objective": objective,
-            "scope": normalized_scope,
+            "scope": [target.strip() for target in scope],
             "profile": profile,
             "max_iterations": max_iterations,
             "execution": "preflight_only",

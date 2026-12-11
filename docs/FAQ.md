@@ -8,23 +8,19 @@ tracking, and AI-assisted triage around the tools you already trust.
 **Is it legal to use ORACLE?**
 ORACLE itself is legal open-source software. Whether *your use* of it is
 legal depends entirely on whether you have explicit authorization to test
-the target. See [Responsible Use](../README.md#-responsible-use) and
+the target. See [Responsible Use](../README.md#security-model) and
 [SECURITY.md](../SECURITY.md).
 
 **Does the AI advisory layer take actions automatically?**
-No. The advisory layer only surfaces suggestions and triage notes based on
-the evidence graph. Every action that touches a target requires operator
-initiation and passes through the scope guard.
+The advisor recommends an existing candidate. The mission manager can execute eligible actions automatically. Approval requirements depend on the action and policy. See the [threat model](security.md).
 
-**Can I use ORACLE without an internet connection / cloud AI provider?**
-`Yes, ORACLE supports local models via Ollama. Set `advisor.backend: ollama` in your config.
-if you do, this is a strong selling point worth expanding on, given your
-lab-first / local AI integration setup.]`
+**Can I try it without an internet connection or cloud account?**
 
-**What platforms are supported?**
-Primary development and testing target is Kali Linux. It should run on any
-modern Linux distribution or macOS with Python 3.11+. Windows support is
-`Currently in Beta v4.0.0.`.
+After installing dependencies, inspect the included [replay fixture](../README.md#inspect-a-replay-offline). For a simulated mission, use `python -m oracle --demo`. Set `ORACLE_AI_BACKEND=deterministic` to select the local deterministic advisor.
+
+**What platforms are tested?**
+
+CI runs the Python suite on Ubuntu with Python 3.11 and 3.12. Installed tool availability varies by platform.
 
 **How is this different from just writing my own scripts?**
 Scope enforcement and the evidence graph are the core value — most
@@ -37,4 +33,4 @@ Open an issue using the [bug report template](../.github/ISSUE_TEMPLATE/bug_repo
 For security vulnerabilities in ORACLE itself, see [SECURITY.md](../SECURITY.md).
 
 **Can I contribute a new module?**
-Yes — see [CONTRIBUTING.md](../CONTRIBUTING.md#module-contribution-guidelines).
+Yes — see [CONTRIBUTING.md](../CONTRIBUTING.md).

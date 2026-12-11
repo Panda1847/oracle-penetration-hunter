@@ -26,24 +26,15 @@ allowed to come from*.
 from __future__ import annotations
 
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
-from cryptography.hazmat.primitives.serialization import (
-    Encoding,
-    NoEncryption,
-    PrivateFormat,
-    PublicFormat,
-    load_pem_private_key,
-    load_pem_public_key,
-)
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 
 class EngagementError(Exception):
@@ -56,7 +47,7 @@ class EngagementRecord:
 
     contract_id: str
     client: str
-    authorized_scope: list[str]
+    authorized_scope: list[str] | tuple[str, ...]
     not_before: float
     not_after: float
     issued_by: str
@@ -88,43 +79,6 @@ class EngagementRecord:
         return json.loads(self.canonical_bytes())
 
 
-# ── Authoring side (lives OUTSIDE the ORACLE runtime in practice) ──────────
-
-def generate_authority_keypair() -> tuple[bytes, bytes]:
-    """Generate a new Ed25519 keypair for signing engagements.
-
-    Returns (private_pem, public_pem). The private key must never be stored
-    anywhere the ORACLE runtime itself reads from — treat it like a code
-    signing key: ops/legal custody, a hardware token, or a separate signing
-    service. Only the public key belongs in ORACLE's config.
-    """
-    private_key = Ed25519PrivateKey.generate()
-    public_key = private_key.public_key()
-    private_pem = private_key.private_bytes(
-        Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()
-    )
-    public_pem = public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    return private_pem, public_pem
-
-
-def sign_engagement(record: EngagementRecord, private_key_pem: bytes) -> dict[str, Any]:
-    """Produce a signed, transportable engagement artifact (JSON-able dict).
-
-    Run this from a separate, offline authoring tool/process — not from
-    anything the ORACLE runtime imports at execution time.
-    """
-    private_key = load_pem_private_key(private_key_pem, password=None)
-    if not isinstance(private_key, Ed25519PrivateKey):
-        raise EngagementError("engagement signing requires an Ed25519 private key")
-    signature = private_key.sign(record.canonical_bytes())
-    return {
-        "record": record.to_dict(),
-        "signature": signature.hex(),
-    }
-
-
-# ── Verification side (this is what the ORACLE runtime actually imports) ──
-
 class EngagementVerifier:
     """Verifies signed engagement artifacts against a trusted public key.
 
@@ -138,11 +92,15 @@ class EngagementVerifier:
         *,
         revoked_contract_ids: "set[str] | frozenset[str] | None" = None,
     ):
-        key = load_pem_public_key(public_key_pem)
+        try:
+            key = load_pem_public_key(public_key_pem)
+        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+            raise EngagementError("expected an Ed25519 public key in PEM format") from exc
         if not isinstance(key, Ed25519PublicKey):
             raise EngagementError("engagement verification requires an Ed25519 public key")
         self._public_key = key
         self._revoked = frozenset(revoked_contract_ids or ())
+        self._revocation_file: Path | None = None
 
     @classmethod
     def from_file(
@@ -151,8 +109,23 @@ class EngagementVerifier:
         *,
         revocation_file: str | Path | None = None,
     ) -> "EngagementVerifier":
-        revoked = load_revoked_contract_ids(revocation_file) if revocation_file else frozenset()
-        return cls(Path(path).read_bytes(), revoked_contract_ids=revoked)
+        verifier = cls(Path(path).read_bytes())
+        if revocation_file is not None:
+            verifier._revocation_file = Path(revocation_file)
+            load_revoked_contract_ids(verifier._revocation_file)
+        return verifier
+
+    def check_active(self, record: EngagementRecord) -> None:
+        revoked = self._revoked
+        if self._revocation_file is not None:
+            revoked = revoked | load_revoked_contract_ids(self._revocation_file)
+        if record.contract_id in revoked:
+            raise EngagementError(f"engagement {record.contract_id!r} has been revoked by the authority")
+        now = time.time()
+        if now < record.not_before:
+            raise EngagementError(f"engagement {record.contract_id!r} is not yet active")
+        if now > record.not_after:
+            raise EngagementError(f"engagement {record.contract_id!r} has expired")
 
     def verify(self, artifact: dict[str, Any]) -> EngagementRecord:
         """Verify signature + validity window. Raises EngagementError on any failure.
@@ -163,30 +136,31 @@ class EngagementVerifier:
         exception object or otherwise treat "unverified" as "verified".
         """
         try:
-            raw_record = artifact["record"]
-            signature_hex = artifact["signature"]
-        except (KeyError, TypeError) as exc:
+            if set(artifact) != {"record", "signature"}:
+                raise ValueError("expected record and signature")
+            raw = artifact["record"]
+            if not isinstance(raw, dict) or set(raw) != set(EngagementRecord.__dataclass_fields__):
+                raise ValueError("invalid signed record fields")
+            for field_name in ("contract_id", "client", "issued_by"):
+                if not isinstance(raw[field_name], str) or not raw[field_name].strip():
+                    raise ValueError(f"missing {field_name}")
+            scope = raw["authorized_scope"]
+            if not isinstance(scope, list) or not scope or not all(
+                isinstance(item, str) and item and item == item.strip() for item in scope
+            ):
+                raise ValueError("invalid authorized scope")
+            if raw["max_profile"] not in ("stealth", "normal", "aggressive"):
+                raise ValueError("unknown profile")
+            if not isinstance(raw["notes"], str):
+                raise ValueError("invalid notes")
+            for field_name in ("not_before", "not_after", "issued_at"):
+                value = raw[field_name]
+                if type(value) not in (int, float) or not math.isfinite(value):
+                    raise ValueError(f"invalid timestamp {field_name}")
+            record = EngagementRecord(**{**raw, "authorized_scope": tuple(scope)})
+            signature = bytes.fromhex(artifact["signature"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
             raise EngagementError(f"malformed engagement artifact: {exc}") from exc
-
-        try:
-            record = EngagementRecord(
-                contract_id=raw_record["contract_id"],
-                client=raw_record["client"],
-                authorized_scope=list(raw_record["authorized_scope"]),
-                not_before=float(raw_record["not_before"]),
-                not_after=float(raw_record["not_after"]),
-                issued_by=raw_record["issued_by"],
-                max_profile=raw_record.get("max_profile", "normal"),
-                notes=raw_record.get("notes", ""),
-                issued_at=float(raw_record.get("issued_at", 0.0)),
-            )
-        except (KeyError, TypeError, ValueError) as exc:
-            raise EngagementError(f"malformed engagement record: {exc}") from exc
-
-        try:
-            signature = bytes.fromhex(signature_hex)
-        except ValueError as exc:
-            raise EngagementError(f"malformed signature encoding: {exc}") from exc
 
         try:
             self._public_key.verify(signature, record.canonical_bytes())
@@ -196,45 +170,28 @@ class EngagementVerifier:
                 "— record does not match a signature issued by the trusted authority key"
             ) from exc
 
-        # Revocation is checked last so a revoked-but-otherwise-valid
-        # contract is rejected with a specific, auditable reason.
-        if record.contract_id in self._revoked:
-            raise EngagementError(
-                f"engagement {record.contract_id!r} has been revoked by the authority"
-            )
-
-        if not record.is_active():
-            now = time.time()
-            if now < record.not_before:
-                raise EngagementError(
-                    f"engagement {record.contract_id!r} is not yet active "
-                    f"(starts {record.not_before}, now {now})"
-                )
-            raise EngagementError(
-                f"engagement {record.contract_id!r} has expired "
-                f"(ended {record.not_after}, now {now})"
-            )
-
+        self.check_active(record)
         return record
 
     def verify_file(self, path: str | Path) -> EngagementRecord:
-        artifact = json.loads(Path(path).read_text(encoding="utf-8"))
+        try:
+            artifact = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise EngagementError(f"cannot read engagement envelope: {exc}") from exc
         return self.verify(artifact)
 
 
 def load_revoked_contract_ids(path: str | Path) -> frozenset[str]:
     """Read a revocation list: one contract_id per line, '#' comments allowed.
 
-    A missing file means no revocations. An unreadable file raises
+    A missing or unreadable configured file raises
     EngagementError, so a broken revocation list fails closed instead of
     silently allowing revoked contracts through.
     """
     p = Path(path)
-    if not p.exists():
-        return frozenset()
     try:
         text = p.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         raise EngagementError(f"cannot read revocation list {str(p)!r}: {exc}") from exc
     ids = set()
     for raw in text.splitlines():

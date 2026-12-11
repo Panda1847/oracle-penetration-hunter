@@ -6,12 +6,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from oracle.core.models import Action
 from oracle.plugins.base import PluginRegistry, ToolPlugin
 from oracle.runtime.executor import Executor
+from core.policy.scope_guard import ScopeGuard
 from core.orchestrator.dispatcher import Dispatcher
 from workers.agent import WorkerAgent
 
 
 class EchoPlugin(ToolPlugin):
-    name = "echo"
+    name = "http"
     description = "echo plugin"
     category = "util"
     requires_binary = None
@@ -25,14 +26,14 @@ class EchoPlugin(ToolPlugin):
 
 def test_dispatcher_remote_worker_callback_flow():
     reg = PluginRegistry()
-    reg._plugins["echo"] = EchoPlugin()
-    executor = Executor(reg)
+    reg._plugins["http"] = EchoPlugin()
+    executor = Executor(reg, scope_guard=ScopeGuard.for_lab())
     dispatcher = Dispatcher(executor)
-    agent = WorkerAgent(worker_id="node-1", capabilities=["echo"], shared_secret=dispatcher.shared_secret)
+    agent = WorkerAgent(worker_id="node-1", capabilities=["http"], shared_secret=dispatcher.shared_secret, executor=executor)
     agent.start()
     try:
-        dispatcher.register_remote_worker("node-1", agent.endpoint, ["echo"])
-        action = Action(tool="echo", target="127.0.0.1", args={}, timeout=10, phase="DISCOVERY")
+        dispatcher.register_remote_worker("node-1", agent.endpoint, ["http"])
+        action = Action(tool="http", target="127.0.0.1", args={}, timeout=10, phase="DISCOVERY")
         result = dispatcher.dispatch(action, command="printf 'worker-echo'")
         assert result.returncode == 0
         assert result.stdout == "worker-echo"
@@ -44,12 +45,12 @@ def test_dispatcher_remote_worker_callback_flow():
 
 def test_dispatcher_falls_back_to_local_when_remote_unavailable():
     reg = PluginRegistry()
-    reg._plugins["echo"] = EchoPlugin()
-    executor = Executor(reg)
+    reg._plugins["http"] = EchoPlugin()
+    executor = Executor(reg, scope_guard=ScopeGuard.for_lab())
     dispatcher = Dispatcher(executor)
     try:
-        dispatcher.register_remote_worker("dead-node", "http://127.0.0.1:65500", ["echo"])
-        action = Action(tool="echo", target="127.0.0.1", args={}, timeout=3, phase="DISCOVERY")
+        dispatcher.register_remote_worker("dead-node", "http://127.0.0.1:65500", ["http"])
+        action = Action(tool="http", target="127.0.0.1", args={}, timeout=3, phase="DISCOVERY")
         result = dispatcher.dispatch(action, command="printf 'worker-echo'")
         assert result.returncode == 0
         assert result.stdout == "worker-echo"
