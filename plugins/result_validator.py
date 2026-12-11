@@ -28,7 +28,7 @@ class PluginResultValidator:
         status = parsed.get("status")
         data = parsed.get("data")
         error = parsed.get("error")
-        if status not in {"ok", "error"}:
+        if status not in ("ok", "error"):
             return ValidationResult(False, self._error("status must be 'ok' or 'error'"), "invalid status")
         if not isinstance(data, dict):
             return ValidationResult(False, self._error("data must be an object"), "invalid data type")

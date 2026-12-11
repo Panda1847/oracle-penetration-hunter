@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +18,7 @@ class ResultCallbackServer:
         self.host = host
         self.port = port
         self.auth = WorkerAuth(shared_secret)
+        self._workers: dict[str, str] = {}
         self._events: Dict[str, threading.Event] = {}
         self._results: Dict[str, dict] = {}
         self._lock = threading.Lock()
@@ -47,7 +49,10 @@ class ResultCallbackServer:
                     self.send_response(400)
                     self.end_headers()
                     return
-                outer._store(job_id, data)
+                if not outer._store(job_id, data):
+                    self.send_response(403)
+                    self.end_headers()
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -69,16 +74,33 @@ class ResultCallbackServer:
             self._thread.join(timeout=2)
             self._thread = None
 
+    @contextmanager
+    def expect(self, job_id: str, worker_id: str):
+        with self._lock:
+            self._workers[job_id] = worker_id
+            self._events[job_id] = threading.Event()
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._workers.pop(job_id, None)
+                self._events.pop(job_id, None)
+                self._results.pop(job_id, None)
+
     def wait_for(self, job_id: str, timeout: float) -> Optional[dict]:
         with self._lock:
-            event = self._events.setdefault(job_id, threading.Event())
-        if not event.wait(timeout):
+            event = self._events.get(job_id)
+        if event is None or not event.wait(timeout):
             return None
         with self._lock:
             return self._results.get(job_id)
 
-    def _store(self, job_id: str, payload: dict):
+    def _store(self, job_id: str, payload: dict) -> bool:
         with self._lock:
+            if job_id not in self._workers or self._workers[job_id] != payload.get("worker_id"):
+                return False
+            if job_id in self._results:
+                return False
             self._results[job_id] = payload
-            event = self._events.setdefault(job_id, threading.Event())
-            event.set()
+            self._events[job_id].set()
+            return True

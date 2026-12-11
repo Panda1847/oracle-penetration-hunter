@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import shlex
-import subprocess
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +10,8 @@ import ssl
 from typing import Optional
 from uuid import uuid4
 
-from oracle.runtime.go_client import GoRuntimeClient
+from oracle.core.models import Action
+from oracle.runtime.executor import Executor
 
 from .auth import WorkerAuth
 
@@ -31,6 +30,8 @@ class WorkerAgent:
         tls_keyfile: str = "",
         tls_ca_file: str = "",
         require_client_cert: bool = False,
+        *,
+        executor: Executor | None = None,
     ):
         self.worker_id = worker_id
         self.capabilities = list(capabilities or ["*"])
@@ -41,7 +42,7 @@ class WorkerAgent:
         self.tls_keyfile = tls_keyfile
         self.tls_ca_file = tls_ca_file
         self.require_client_cert = require_client_cert
-        self.runtime = GoRuntimeClient()
+        self.executor = executor
         self._server: Optional[ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -79,11 +80,22 @@ class WorkerAgent:
                     self.send_response(403)
                     self.end_headers()
                     return
+                try:
+                    action = Action(tool=payload["tool"], target=payload["target"],
+                                    args=payload.get("args", {}), timeout=int(payload["timeout_seconds"]))
+                    if outer.executor is None or not isinstance(payload["command"], str):
+                        raise ValueError("worker has no local authorization")
+                    if "*" not in outer.capabilities and action.tool not in outer.capabilities:
+                        raise ValueError("worker lacks capability")
+                    outer.executor.checked_command(action, payload["command"])
+                except Exception:
+                    self.send_error(403, "job authorization denied")
+                    return
                 job_id = str(payload.get("job_id") or uuid4().hex)
                 callback_url = str(payload.get("callback_url", ""))
                 threading.Thread(
                     target=outer._execute_and_callback,
-                    args=(job_id, payload, callback_url),
+                    args=(job_id, action, payload["command"], callback_url),
                     daemon=True,
                 ).start()
                 response = {"accepted": True, "job_id": job_id, "worker_id": outer.worker_id}
@@ -116,24 +128,17 @@ class WorkerAgent:
             self._thread.join(timeout=2)
             self._thread = None
 
-    def _execute_and_callback(self, job_id: str, payload: dict, callback_url: str):
-        command = str(payload.get("command", ""))
-        timeout_seconds = int(payload.get("timeout_seconds", 60) or 60)
-        try:
-            if self.runtime.ensure_started():
-                response = self.runtime.execute(command=command, timeout_seconds=timeout_seconds)
-            else:
-                response = self._fallback_execute(command, timeout_seconds, "go_runtime_unavailable")
-        except Exception as exc:
-            response = self._fallback_execute(command, timeout_seconds, str(exc))
+    def _execute_and_callback(self, job_id: str, action: Action, command: str, callback_url: str):
+        result = self.executor.run(action, expected_command=command)
+        timeout_seconds = action.timeout
         callback_payload = {
             "job_id": job_id,
             "worker_id": self.worker_id,
-            "stdout": response.get("stdout", ""),
-            "stderr": response.get("stderr", ""),
-            "returncode": int(response.get("returncode", -1)),
-            "duration_ms": int(response.get("duration_ms", 0)),
-            "timed_out": bool(response.get("timed_out", False)),
+            "stdout": result.stdout,
+            "stderr": result.stderr,
+            "returncode": result.returncode,
+            "duration_ms": int(result.duration * 1000),
+            "timed_out": result.timeout_hit,
         }
         headers = {"Content-Type": "application/json", **self.auth.sign(callback_payload)}
         context = None
@@ -152,74 +157,3 @@ class WorkerAgent:
                 return
         except Exception:
             return
-
-    # Shell metacharacters that must never reach subprocess when shell=False.
-    # Checked as raw substrings, NOT as post-split tokens: shlex.split()
-    # happily glues an unspaced ";" or "|" onto the previous word (e.g.
-    # "host; rm -rf /" -> ["host;", "rm", "-rf", "/"]), so a token-equality
-    # check alone can be bypassed just by omitting whitespace. Scanning the
-    # raw string first closes that gap regardless of spacing.
-    _SHELL_META_CHARS = ("|", ";", "&", ">", "<", "`")
-
-    @classmethod
-    def _normalize_command(cls, command: str) -> tuple[list[str] | None, str]:
-        if not command or not command.strip():
-            return None, "empty command"
-        if "\n" in command or "\r" in command:
-            return None, "multi-line command not allowed"
-        for meta in ("`", "$(", "${") + cls._SHELL_META_CHARS:
-            if meta in command:
-                return None, f"unsafe shell metacharacter found: {meta!r}"
-        try:
-            argv = shlex.split(command)
-        except ValueError as exc:
-            return None, f"command parse error: {exc}"
-        if not argv:
-            return None, "empty command argv"
-        return argv, ""
-
-    def _fallback_execute(self, command: str, timeout_seconds: int, reason: str) -> dict:
-        argv, normalize_error = self._normalize_command(command)
-        if argv is None:
-            return {
-                "stdout": "",
-                "stderr": f"unsafe command rejected: {normalize_error}",
-                "returncode": -1,
-                "duration_ms": 0,
-                "timed_out": False,
-                "fallback_reason": reason,
-            }
-        try:
-            completed = subprocess.run(
-                argv,
-                shell=False,
-                text=True,
-                capture_output=True,
-                timeout=max(1, timeout_seconds),
-            )
-            return {
-                "stdout": completed.stdout or "",
-                "stderr": completed.stderr or "",
-                "returncode": int(completed.returncode),
-                "duration_ms": 0,
-                "timed_out": False,
-                "fallback_reason": reason,
-            }
-        except subprocess.TimeoutExpired as exc:
-            return {
-                "stdout": (exc.stdout or ""),
-                "stderr": (exc.stderr or "") + "[TIMEOUT]",
-                "returncode": -1,
-                "duration_ms": 0,
-                "timed_out": True,
-                "fallback_reason": reason,
-            }
-        except Exception as exc:
-            return {
-                "stdout": "",
-                "stderr": f"fallback execution error: {exc}",
-                "returncode": -1,
-                "duration_ms": 0,
-                "timed_out": False,
-                "fallback_reason": reason,
-            }

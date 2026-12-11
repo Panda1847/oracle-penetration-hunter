@@ -31,8 +31,7 @@ handling issues, insecure defaults, dependency vulnerabilities, etc.), please
 report it responsibly:
 
 1. **Do not** open a public GitHub issue for security vulnerabilities.
-2. Email the maintainer directly at: `security@panda1847.com
-   GitHub's private vulnerability reporting feature under the Security tab]`
+2. Email [security@panda1847.com](mailto:security@panda1847.com) or use the private reporting form if available on the repository’s [Security tab](https://github.com/Panda1847/oracle-penetration-hunter/security).
 3. Include a clear description, reproduction steps, and potential impact.
 4. Allow a reasonable window for a fix before any public disclosure
    (we aim to acknowledge reports within 5 business days).

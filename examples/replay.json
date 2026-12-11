@@ -1,0 +1,17 @@
+{
+  "mission": "sample",
+  "replay_id": "sample-loopback-01",
+  "phase": "DISCOVERY",
+  "branch": "normal",
+  "decision_source": "deterministic",
+  "ai_backend": "deterministic",
+  "action": {"tool": "http", "target": "127.0.0.1"},
+  "result": {"success": true, "exit_code": 0},
+  "planner_extra": {"phase": "DISCOVERY"},
+  "graph_snapshot_before": {"hosts": {}, "findings": []},
+  "graph_snapshot_after": {
+    "hosts": {"127.0.0.1": {}},
+    "findings": [{"fid": "sample-01", "title": "Simulated HTTP response"}]
+  },
+  "ingest_delta": [{"fid": "sample-01"}]
+}

@@ -21,10 +21,9 @@ class RecommendationValidator:
         target = action.get("target")
         if not tool or not target:
             return None
-        if candidates:
-            allowed = {(candidate.tool, candidate.target) for candidate in candidates}
-            if (str(tool), str(target)) not in allowed:
-                return None
+        allowed = {(candidate.tool, candidate.target) for candidate in candidates or ()}
+        if not isinstance(tool, str) or not isinstance(target, str) or (tool, target) not in allowed:
+            return None
         try:
             confidence = float(data.get("confidence", 0.0) or 0.0)
         except (TypeError, ValueError):

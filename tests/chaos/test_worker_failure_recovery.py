@@ -7,10 +7,11 @@ from core.orchestrator.dispatcher import Dispatcher
 from oracle.core.models import Action
 from oracle.plugins.base import PluginRegistry, ToolPlugin
 from oracle.runtime.executor import Executor
+from core.policy.scope_guard import ScopeGuard
 
 
 class EchoPlugin(ToolPlugin):
-    name = "echo"
+    name = "http"
     description = "echo plugin"
     category = "util"
     requires_binary = None
@@ -24,12 +25,12 @@ class EchoPlugin(ToolPlugin):
 
 def test_dispatcher_recovers_when_remote_worker_dies(monkeypatch):
     registry = PluginRegistry()
-    registry._plugins["echo"] = EchoPlugin()
-    executor = Executor(registry)
+    registry._plugins["http"] = EchoPlugin()
+    executor = Executor(registry, scope_guard=ScopeGuard.for_lab())
     dispatcher = Dispatcher(executor)
-    action = Action(tool="echo", target="127.0.0.1", args={}, timeout=3, phase="DISCOVERY")
+    action = Action(tool="http", target="127.0.0.1", args={}, timeout=3, phase="DISCOVERY")
 
-    dispatcher.register_remote_worker("dead-remote", "http://127.0.0.1:65500", ["echo"])
+    dispatcher.register_remote_worker("dead-remote", "http://127.0.0.1:65500", ["http"])
 
     def boom(*args, **kwargs):
         raise TimeoutError("worker died mid-mission")

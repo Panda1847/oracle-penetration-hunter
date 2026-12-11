@@ -6,10 +6,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 from oracle.core.models import Action
 from oracle.plugins.base import PluginRegistry, ToolPlugin
 from oracle.runtime.executor import Executor
+from core.policy.scope_guard import ScopeGuard
 
 
 class EchoPlugin(ToolPlugin):
-    name = "echo"
+    name = "http"
     description = "echo plugin"
     category = "util"
     requires_binary = None
@@ -23,9 +24,9 @@ class EchoPlugin(ToolPlugin):
 
 def test_executor_uses_go_runtime_when_available():
     reg = PluginRegistry()
-    reg._plugins["echo"] = EchoPlugin()
-    executor = Executor(reg)
-    action = Action(tool="echo", target="127.0.0.1", args={}, timeout=10)
+    reg._plugins["http"] = EchoPlugin()
+    executor = Executor(reg, scope_guard=ScopeGuard.for_lab())
+    action = Action(tool="http", target="127.0.0.1", args={}, timeout=10)
 
     result = executor.run(action)
 

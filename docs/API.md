@@ -1,71 +1,25 @@
-# API Reference
+# CLI and Python interfaces
 
-ORACLE can be used as a CLI tool or imported as a Python library for custom
-automation.
+Run `python -m oracle --help` for supported flags. Use `python -m oracle replay --help` to inspect saved evidence.
 
-## CLI Usage (Current)
+| Operation | Interface |
+| --- | --- |
+| Simulated demo | `python -m oracle --demo` |
+| Inspect the included fixture | `python -m oracle replay --mission sample --artifact examples/replay.json` |
+| Loopback mission | `python -m oracle --lab --mission-name lab-baseline` |
+| Signed mission | Supply `--engagement` with the signed JSON envelope and a trusted Ed25519 public key. See the [launch example](../README.md#signed-engagement-mode). |
+| List installed plugins | `python -m oracle --list-plugins` |
 
-ORACLE's current interface is a single flag-based invocation rather than subcommands:
+The CLI pins lab scope to loopback and derives signed scope from the verified record. The deprecated mission flag `--scope` grants no authority. The offline issuer uses a separate `--scope` option to populate the record before signing.
 
-```bash
-python3 -m oracle \
-  --scope <host> [<host> ...] \
-  --mission-name <name> \
-  --objective "<free-text mission objective>" \
-  --profile normal \
-  --max-iter <n> \
-  --web --web-port 8088 \
-  --report \
-  --audit-log
-```
-
-| Flag | Description |
-|---|---|
-| `--scope` | One or more in-scope hosts/IPs for this mission |
-| `--mission-name` | Human-readable identifier for this run |
-| `--objective` | Free-text description of what the mission should accomplish |
-| `--profile` | Execution profile (e.g. `normal`) controlling pacing/aggressiveness |
-| `--max-iter` | Maximum planner iterations before the mission stops |
-| `--web` / `--web-port` | Enable the live Control Plane dashboard on the given port |
-| `--report` | Generate the Markdown + HTML executive summary on completion |
-| `--audit-log` | Write a full audit log of mission actions and decisions |
-
-Run `python3 -m oracle --help` for the complete, authoritative flag list.
-
-The command-line interface is intentionally flag-based in the current release. Run `python3 -m oracle --help` for the authoritative option list.
-
-## Python API
+## Check scope from Python
 
 ```python
-from oracle.core.mission import Mission
-from oracle.core.scope import Scope
+from core.policy.scope_guard import ScopeGuard
 
-scope = Scope.from_file("auth/scope.yaml")
-mission = Mission(name="recon-baseline", scope=scope)
-
-mission.add_module("reconnaissance.passive_dns")
-mission.add_module("scanning.service_scan")
-
-results = mission.run()
-print(results.evidence_graph.summary())
+guard = ScopeGuard.for_lab()
+assert guard.in_scope("127.0.0.1")
+assert not guard.in_scope("192.0.2.10")
 ```
 
-## Extending ORACLE
-
-To add a custom module, implement the `OracleModule` interface (see
-[ARCHITECTURE.md](ARCHITECTURE.md#module-interface)) and register it:
-
-```python
-from oracle.core.registry import register_module
-
-@register_module("reconnaissance.my_custom_recon")
-class MyCustomRecon:
-    name = "my_custom_recon"
-    requires = []
-
-    def run(self, target, context):
-        ...
-        return findings
-```
-
-This reference covers the currently supported CLI and extension points. Keep examples aligned with the installed release and validate custom integrations in an authorized lab.
+For signed records, construct `security.engagement.EngagementVerifier.from_file(trusted_key_path)` and pass it to `ScopeGuard.from_engagement(envelope_path, verifier=verifier)`. See the [plugin SDK](plugin_sdk.md) and [trust boundaries](security.md) before integrating an executor.

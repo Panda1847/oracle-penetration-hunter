@@ -48,9 +48,9 @@ def test_out_of_scope_ip(safety):
     assert not ok
     assert "SCOPE" in reason
 
-def test_loopback_always_in_scope(safety):
+def test_loopback_requires_explicit_scope(safety):
     assert safety.in_scope("127.0.0.1")
-    assert safety.in_scope("localhost")
+    assert not safety.in_scope("localhost")
 
 
 # ── Blocklist ─────────────────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ def test_scope_summary(safety):
 
 def test_empty_scope_fails_closed_by_default():
     # Policy: an empty scope is a config bug more often than intent, so it
-    # must deny everything except loopback unless explicitly opted out.
+    # must deny everything unless explicitly opted out.
     s = SafetyValidator(scope=[])
     ok, reason = s.validate(make_action(target="10.10.10.10"), "nmap 10.10.10.10")
     assert not ok

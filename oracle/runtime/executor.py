@@ -28,7 +28,8 @@ class Executor:
     in a subprocess with timeout protection.
     """
 
-    def __init__(self, registry: PluginRegistry, runtime_client: Optional[GoRuntimeClient] = None):
+    def __init__(self, registry: PluginRegistry, runtime_client: Optional[GoRuntimeClient] = None, *, scope_guard=None):
+        self.scope_guard = scope_guard
         self.registry = registry
         self.runtime_client = runtime_client or GoRuntimeClient()
         self._running: dict[int, subprocess.Popen] = {}
@@ -99,18 +100,34 @@ class Executor:
         except Exception as e:
             return f"echo 'Plugin build error: {type(e).__name__}: {e}'"
 
-    def run(self, action: Action) -> ActionResult:
-        """Execute the action and return a structured result."""
-        plugin = self.registry.get(action.tool)
-        if not plugin:
-            return ActionResult(action, "", f"Unknown tool: {action.tool}", -1, 0, error_kind="plugin_unavailable")
+    def checked_command(self, action: Action, expected: str | None = None) -> str:
+        from core.policy.scope_guard import ScopeGuard
+        from security.engagement import EngagementError
 
+        guard = self.scope_guard
+        if not isinstance(guard, ScopeGuard):
+            raise EngagementError("execution requires a verified engagement or an explicit lab guard")
+        allowed, reason = guard.validate(action, "")
+        if not allowed:
+            raise EngagementError(reason)
+        plugin = self.registry.get(action.tool)
+        if plugin is None:
+            raise EngagementError("tool is unavailable")
+        command = plugin.build(action.target, action.args)
+        if not command or (expected is not None and command != expected):
+            raise EngagementError("command does not match the local plugin and authorized action")
+        allowed, reason = guard.validate(action, command)
+        if not allowed:
+            raise EngagementError(reason)
+        return command
+
+    def run(self, action: Action, *, expected_command: str | None = None) -> ActionResult:
+        """Execute only the command built and authorized for this action."""
         try:
-            cmd = plugin.build(action.target, action.args)
-        except Exception as e:
-            return ActionResult(action, "", f"Plugin build error: {type(e).__name__}: {e}", -1, 0, error_kind="plugin_build_error")
-        if not cmd.strip():
-            return ActionResult(action, "", "Plugin returned empty command", -1, 0, error_kind="empty_command")
+            cmd = self.checked_command(action, expected_command)
+        except Exception as exc:
+            return ActionResult(action, "", str(exc), -1, 0, parse_valid=False,
+                                quarantined=True, error_kind="authorization_failed")
 
         log.debug("Running [%s]: %s", action.tool, cmd[:200])
         argv, normalize_error = self._normalize_command(cmd)
@@ -140,7 +157,7 @@ class Executor:
                 command_fingerprint=self._fingerprint(cmd),
             )
 
-        execution = self.execute_command(cmd, argv, action.timeout)
+        execution = self._execute_command(cmd, argv, action.timeout)
         return self.build_action_result(
             action,
             cmd,
@@ -231,7 +248,7 @@ class Executor:
         log.debug("Result: rc=%d, %.1fs, %d bytes out", rc, duration, len(stdout))
         return ar
 
-    def execute_command(self, cmd: str, argv: list[str], timeout: int) -> dict[str, object]:
+    def _execute_command(self, cmd: str, argv: list[str], timeout: int) -> dict[str, object]:
         if self._prefer_go_runtime and self.runtime_client.ensure_started():
             try:
                 response = self.runtime_client.execute(

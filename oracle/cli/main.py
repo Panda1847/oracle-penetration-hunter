@@ -88,17 +88,21 @@ def _resolve_scope_guard(mission: Mission, args) -> ScopeGuard:
     engagement_path = getattr(args, "engagement", None) if args is not None else None
     lab_mode = bool(getattr(args, "lab", False)) if args is not None else False
 
+    if engagement_path and lab_mode:
+        raise EngagementError("select exactly one authorization mode")
     if engagement_path:
         pubkey_path = (
-            getattr(args, "engagement_pubkey", None)
-            or os.environ.get("ORACLE_ENGAGEMENT_PUBKEY", "")
+            os.environ.get("ORACLE_ENGAGEMENT_PUBKEY", "")
+            or getattr(args, "engagement_pubkey", None)
         )
         if not pubkey_path:
             raise EngagementError(
                 "--engagement was given but no trusted public key was provided "
                 "(--engagement-pubkey or ORACLE_ENGAGEMENT_PUBKEY)"
             )
-        verifier = EngagementVerifier.from_file(pubkey_path)
+        verifier = EngagementVerifier.from_file(
+            pubkey_path, revocation_file=os.environ.get("ORACLE_ENGAGEMENT_REVOCATIONS")
+        )
         guard = ScopeGuard.from_engagement(
             engagement_path, verifier=verifier, requested_profile=mission.profile
         )
@@ -121,12 +125,12 @@ def _resolve_scope_guard(mission: Mission, args) -> ScopeGuard:
 
 def build_stack(mission: Mission, api_key: str, args=None):
     """Build the complete ORACLE runtime stack."""
+    safety   = _resolve_scope_guard(mission, args)
     storage  = Storage(DATA_DIR)
     graph    = KnowledgeGraph(mission.name, storage)
     registry = build_registry()
     ai       = OracleAI(api_key=api_key)
-    executor = Executor(registry)
-    safety   = _resolve_scope_guard(mission, args)
+    executor = Executor(registry, scope_guard=safety)
     # Hybrid CVE engine (Tier 1 offline always; Tier 2 online optional).
     online = bool(getattr(args, "online_cve", False)) if args is not None else False
     intel = IntelligenceEngine(
@@ -608,9 +612,8 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="""
 Examples:
   oracle --demo                                      Run simulated demo
-  oracle --scope 192.168.56.0/24                   Live mission
-  oracle --scope 10.0.0.1 --copilot                Manual approval mode
-  oracle --scope 10.0.0.1 --web --web-port 8080    With web dashboard
+  oracle --lab --copilot                            Loopback lab with manual approval
+  oracle --replay lab-baseline --list               Inspect saved replay artifacts
   oracle --list-plugins                             Show available plugins
         """
     )

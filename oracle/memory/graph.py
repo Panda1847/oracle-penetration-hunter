@@ -330,7 +330,7 @@ class KnowledgeGraph:
         if getattr(result, "quarantined", False) or not getattr(result, "parse_valid", True):
             return new_findings
         parsed  = result.parsed if isinstance(result.parsed, dict) else {}
-        target  = parsed.get("_target", result.action.target)
+        target  = result.action.target
         tool    = result.action.tool
 
         # Handle the new status/data/error contract

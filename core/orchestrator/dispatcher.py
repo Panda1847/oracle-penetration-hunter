@@ -7,6 +7,7 @@ import logging
 import os
 import time
 import ssl
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -58,6 +59,7 @@ class Dispatcher:
         self.health.report("dispatcher", "ok", {"workers": 1})
 
     def dispatch(self, action, command: str):
+        self.executor.checked_command(action, command)
         worker = self.registry.healthiest(action.tool) or self.registry.get(self.local_worker.worker_id)
         if worker is None or worker.transport == "local":
             result = self.local_worker.execute(action, command)
@@ -72,6 +74,9 @@ class Dispatcher:
             self.metrics.set_gauge("worker_health_score", self.registry.get(worker.worker_id).health_score, labels={"worker": worker.worker_id})
             return result
         except Exception as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code in (401, 403):
+                self.registry.complete(worker.worker_id, False)
+                raise PermissionError("worker denied the job") from exc
             log.warning("Remote worker %s failed, falling back to local: %s", worker.worker_id, exc)
             self.registry.complete(worker.worker_id, False)
             self.health.report("dispatcher", "degraded", {"failed_worker": worker.worker_id, "reason": str(exc)})
@@ -110,6 +115,7 @@ class Dispatcher:
             "callback_url": self.callback_server.callback_url,
             "tool": action.tool,
             "target": action.target,
+            "args": action.args,
         }
         headers = {"Content-Type": "application/json", **self.auth.sign(payload)}
         req = urllib.request.Request(
@@ -118,12 +124,13 @@ class Dispatcher:
             headers=headers,
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=max(5, action.timeout), context=self._ssl_context_for(metadata, endpoint)) as resp:
-            ack = json.loads(resp.read().decode("utf-8"))
-        if not ack.get("accepted"):
-            raise RuntimeError(f"worker {worker_id} rejected job")
-        self.registry.acknowledge(worker_id)
-        callback = self.callback_server.wait_for(job_id, timeout=action.timeout + 5)
+        with self.callback_server.expect(job_id, worker_id):
+            with urllib.request.urlopen(req, timeout=max(5, action.timeout), context=self._ssl_context_for(metadata, endpoint)) as resp:
+                ack = json.loads(resp.read().decode("utf-8"))
+            if not ack.get("accepted"):
+                raise RuntimeError(f"worker {worker_id} rejected job")
+            self.registry.acknowledge(worker_id)
+            callback = self.callback_server.wait_for(job_id, timeout=action.timeout + 5)
         if not callback:
             raise TimeoutError(f"worker {worker_id} did not callback for job {job_id}")
         return self.executor.build_action_result(

@@ -32,20 +32,72 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from security.engagement import EngagementRecord, generate_authority_keypair, sign_engagement
+from typing import Any
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import (
+    Encoding, NoEncryption, PrivateFormat, PublicFormat, load_pem_private_key,
+)
+
+from security.engagement import EngagementError, EngagementRecord
+
+
+def generate_authority_keypair() -> tuple[bytes, bytes]:
+    """Generate a new Ed25519 keypair for signing engagements.
+
+    Returns (private_pem, public_pem). The private key must never be stored
+    anywhere the ORACLE runtime itself reads from — treat it like a code
+    signing key: ops/legal custody, a hardware token, or a separate signing
+    service. Only the public key belongs in ORACLE's config.
+    """
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key()
+    private_pem = private_key.private_bytes(
+        Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()
+    )
+    public_pem = public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    return private_pem, public_pem
+
+
+def sign_engagement(record: EngagementRecord, private_key_pem: bytes) -> dict[str, Any]:
+    """Produce a signed, transportable engagement artifact (JSON-able dict).
+
+    Run this from a separate, offline authoring tool/process — not from
+    anything the ORACLE runtime imports at execution time.
+    """
+    private_key = load_pem_private_key(private_key_pem, password=None)
+    if not isinstance(private_key, Ed25519PrivateKey):
+        raise EngagementError("engagement signing requires an Ed25519 private key")
+    signature = private_key.sign(record.canonical_bytes())
+    return {
+        "record": record.to_dict(),
+        "signature": signature.hex(),
+    }
 
 
 def cmd_genkey(args):
     private_pem, public_pem = generate_authority_keypair()
-    Path(args.out_private).write_bytes(private_pem)
-    Path(args.out_private).chmod(0o600)
-    Path(args.out_public).write_bytes(public_pem)
+    with open(args.out_private, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
+        try:
+            with open(args.out_public, "xb") as pub:
+                try:
+                    pub.write(public_pem)
+                    pub.flush()
+                    out.write(private_pem)
+                    out.flush()
+                except OSError:
+                    Path(args.out_public).unlink()
+                    raise
+        except OSError:
+            Path(args.out_private).unlink()
+            raise
     print(f"Private key written to {args.out_private} (chmod 600) — keep this OFFLINE.")
     print(f"Public key written to {args.out_public} — this is what ORACLE deployments trust.")
 
